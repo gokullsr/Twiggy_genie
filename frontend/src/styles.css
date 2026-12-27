@@ -16,3 +16,4 @@
 .conversation{scrollbar-width:thin;scrollbar-color:#d8c5b9 transparent}
 .conversation::-webkit-scrollbar{width:7px}
 .conversation::-webkit-scrollbar-thumb{background:#d8c5b9;border-radius:8px}
+.error-toast button.error-retry{border:1px solid currentColor;border-radius:6px;padding:4px 8px;font-weight:600;white-space:nowrap}

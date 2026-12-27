@@ -44,6 +44,28 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body as T;
 }
 
+function logApiFailure(operation: string, reason: unknown): void {
+  const status = reason instanceof ApiError ? reason.status : undefined;
+  const message = reason instanceof ApiError && reason.status >= 500
+    ? "The API returned a server error"
+    : reason instanceof Error ? reason.message : "Unknown error";
+  console.error("Twiggy Genie API request failed", {
+    operation,
+    status,
+    errorType: reason instanceof Error ? reason.name : "UnknownError",
+    message,
+  });
+}
+
+function apiFailureMessage(operation: string, reason: unknown): string {
+  if (reason instanceof ApiError) {
+    return reason.status >= 500
+      ? `The API returned HTTP ${reason.status} while ${operation}. Please retry shortly.`
+      : `The API rejected ${operation} (HTTP ${reason.status}): ${reason.message}`;
+  }
+  return `Could not reach the API while ${operation}. Check your network or browser CORS settings, then retry.`;
+}
+
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem("twiggy-token") ?? "");
   const [profile, setProfile] = useState<Profile>({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 });
@@ -52,6 +74,8 @@ export default function App() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [bootstrapFailed, setBootstrapFailed] = useState(false);
+  const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
   const [checkout, setCheckout] = useState<{ confirmationId: string; expiresAt: string; preview: Cart } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -77,15 +101,29 @@ export default function App() {
       }).then(response => readResponse<{ token: string }>(response)).then(result => {
         if (!result.token) throw new Error("The token response did not include a token");
         localStorage.setItem("twiggy-token", result.token);
+        setBootstrapFailed(false);
         setToken(result.token);
-      }).catch(() => setError("Could not connect to the Twiggy Genie API. Start the backend and refresh."));
+      }).catch(reason => {
+        logApiFailure("create guest session", reason);
+        setBootstrapFailed(true);
+        setError(apiFailureMessage("creating a guest session", reason));
+      });
       return;
     }
-    refresh(token).catch(() => {
-      localStorage.removeItem("twiggy-token");
-      setToken("");
+    refresh(token).then(() => {
+      setBootstrapFailed(false);
+    }).catch(reason => {
+      logApiFailure("load profile and cart", reason);
+      if (reason instanceof ApiError && reason.status === 401) {
+        localStorage.removeItem("twiggy-token");
+        setToken("");
+        setBootstrapFailed(false);
+        return;
+      }
+      setBootstrapFailed(true);
+      setError(apiFailureMessage("loading your profile and cart", reason));
     });
-  }, [token, refresh]);
+  }, [token, refresh, bootstrapAttempt]);
 
   useEffect(() => {
     if (!token) return;
@@ -310,7 +348,7 @@ export default function App() {
             {loading && <div className="message assistant"><div className="message-avatar"><Sparkles size={14} /></div><div className="message-content"><div className="message-meta">GENIE</div><div className="typing"><i /><i /><i /> Finding something lovely…</div></div></div>}
           </div>}
         </div>
-        {error && <div className="error-toast"><span>{error}</span><button onClick={() => setError("")}><X size={15} /></button></div>}
+        {error && <div className="error-toast"><span>{error}</span>{bootstrapFailed && <button className="error-retry" onClick={() => { setError(""); setBootstrapAttempt(attempt => attempt + 1); }}>Retry</button>}<button aria-label="Dismiss error" onClick={() => setError("")}><X size={15} /></button></div>}
         <div className="composer-wrap">
           {cart?.items.length ? <div className="cart-ready"><span><ShoppingBag size={14} /> {cart.items.reduce((n, item) => n + item.quantity, 0)} items in your cart</span><button onClick={() => void preview()}>Review &amp; checkout <ArrowUp size={13} /></button></div> : null}
           <form className="composer" onSubmit={onSend}>
