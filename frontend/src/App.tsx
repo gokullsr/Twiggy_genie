@@ -11,6 +11,13 @@ type Cart = { restaurant: { name: string } | null; items: Array<{ dishId: string
 type Order = { id: string; status: string; total: number; etaMinutes: number; items: Array<{ name: string; quantity: number }> };
 type Message = { role: "assistant" | "user"; text: string; calls?: Array<{ name: string; result: unknown }>; order?: Order; mode?: string };
 
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     ...init,
@@ -25,14 +32,14 @@ async function readResponse<T>(response: Response): Promise<T> {
   try {
     body = JSON.parse(text);
   } catch {
-    if (!response.ok) throw new Error(`Request failed with HTTP ${response.status}`);
+    if (!response.ok) throw new ApiError(`Request failed with HTTP ${response.status}`, response.status);
     throw new Error("The server returned an invalid response");
   }
   if (!response.ok) {
     const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
       ? body.error
       : `Request failed with HTTP ${response.status}`;
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
   return body as T;
 }
@@ -85,6 +92,16 @@ export default function App() {
     const syncCart = () => {
       if (document.visibilityState !== "visible") return;
       request<Cart>("/api/cart", token).then(setCart).catch(reason => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          const storedToken = localStorage.getItem("twiggy-token");
+          if (storedToken && storedToken !== token) setToken(storedToken);
+          else {
+            localStorage.removeItem("twiggy-token");
+            setToken("");
+          }
+          setError("");
+          return;
+        }
         setError(reason instanceof Error ? reason.message : "Unable to refresh cart");
       });
     };
