@@ -9,7 +9,17 @@ import { chat } from "./agent.js";
 import { handleMcp } from "../../mcp-server/src/server.js";
 
 export const app = express();
-app.use(cors());
+const allowedOrigins = new Set(
+  (process.env.CORS_ORIGINS || "http://localhost:5173,https://twiggy-genie-beta-one.vercel.app")
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean),
+);
+app.use(cors({
+  origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
+  methods: ["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Authorization", "Content-Type"],
+}));
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_req, res) => res.json({ status: "ok" }));

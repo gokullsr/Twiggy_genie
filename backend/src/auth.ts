@@ -6,7 +6,17 @@ import { db, persist } from "./store.js";
 import { CommerceError, normalizeAllergen } from "./commerce.js";
 import type { Diet, User } from "./types.js";
 
-const secret = () => process.env.JWT_SECRET || "development-only-change-this-secret";
+export function validateAuthConfiguration(env: NodeJS.ProcessEnv = process.env): void {
+  const secret = env.JWT_SECRET?.trim();
+  if (env.NODE_ENV === "production" && (!secret || secret.length < 32 || secret === "replace-with-a-random-secret-at-least-32-characters-long")) {
+    throw new Error("Production requires a JWT_SECRET of at least 32 characters");
+  }
+}
+
+const secret = () => {
+  validateAuthConfiguration();
+  return process.env.JWT_SECRET || "development-only-change-this-secret";
+};
 export function issueToken(user: User): string {
   return jwt.sign({ sub: user.id }, secret(), { expiresIn: "7d" });
 }

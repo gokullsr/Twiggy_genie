@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import supertest from "supertest";
 import { app } from "../src/app.js";
+import { validateAuthConfiguration } from "../src/auth.js";
 import { initializeStore, db } from "../src/store.js";
 import type { Diet } from "../src/types.js";
 
@@ -40,6 +41,24 @@ describe("Twiggy commerce API", () => {
   it("requires authentication on the cart and MCP endpoints", async () => {
     expect((await api.get("/api/cart")).status).toBe(401);
     expect((await api.post("/mcp").send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).status).toBe(401);
+  });
+
+  it("allows the configured Vercel origin and rejects unconfigured browser origins", async () => {
+    const allowed = await api.options("/api/eval/token").set("origin", "https://twiggy-genie-beta-one.vercel.app")
+      .set("access-control-request-method", "POST").set("access-control-request-headers", "authorization,content-type");
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers["access-control-allow-origin"]).toBe("https://twiggy-genie-beta-one.vercel.app");
+    const denied = await api.options("/api/eval/token").set("origin", "https://untrusted.example")
+      .set("access-control-request-method", "POST").set("access-control-request-headers", "authorization,content-type");
+    expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("requires a strong JWT secret when production starts", () => {
+    expect(() => validateAuthConfiguration({ NODE_ENV: "production" } as NodeJS.ProcessEnv)).toThrow(/JWT_SECRET/);
+    expect(() => validateAuthConfiguration({ NODE_ENV: "production", JWT_SECRET: "short" } as NodeJS.ProcessEnv)).toThrow(/JWT_SECRET/);
+    expect(() => validateAuthConfiguration({ NODE_ENV: "production", JWT_SECRET: "replace-with-a-random-secret-at-least-32-characters-long" } as NodeJS.ProcessEnv)).toThrow(/JWT_SECRET/);
+    expect(() => validateAuthConfiguration({ NODE_ENV: "production", JWT_SECRET: "x".repeat(32) } as NodeJS.ProcessEnv)).not.toThrow();
+    expect(() => validateAuthConfiguration({ NODE_ENV: "development" } as NodeJS.ProcessEnv)).not.toThrow();
   });
 
   it("blocks dishes outside the user's diet at cart addition", async () => {

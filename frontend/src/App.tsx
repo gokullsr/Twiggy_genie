@@ -16,8 +16,24 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
     ...init,
     headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init.headers },
   });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? "Something went wrong");
+  return readResponse<T>(response);
+}
+
+async function readResponse<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    if (!response.ok) throw new Error(`Request failed with HTTP ${response.status}`);
+    throw new Error("The server returned an invalid response");
+  }
+  if (!response.ok) {
+    const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
+      ? body.error
+      : `Request failed with HTTP ${response.status}`;
+    throw new Error(message);
+  }
   return body as T;
 }
 
@@ -32,6 +48,8 @@ export default function App() {
   const [checkout, setCheckout] = useState<{ confirmationId: string; expiresAt: string; preview: Cart } | null>(null);
   const [placing, setPlacing] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showMobileCart, setShowMobileCart] = useState(false);
   const [allergenInput, setAllergenInput] = useState("");
   const [history, setHistory] = useState<Array<{ role: "user" | "model"; text: string }>>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -49,7 +67,8 @@ export default function App() {
       fetch(`${API}/api/eval/token`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 }),
-      }).then(response => response.json()).then(result => {
+      }).then(response => readResponse<{ token: string }>(response)).then(result => {
+        if (!result.token) throw new Error("The token response did not include a token");
         localStorage.setItem("twiggy-token", result.token);
         setToken(result.token);
       }).catch(() => setError("Could not connect to the Twiggy Genie API. Start the backend and refresh."));
@@ -77,6 +96,24 @@ export default function App() {
     };
   }, [token]);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setMessages([]);
+        setHistory([]);
+      }
+      if (event.key === "Escape") {
+        setShowHelp(false);
+        setShowMobileCart(false);
+        setShowProfile(false);
+        setCheckout(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }); }, [messages, loading]);
 
   async function sendMessage(text: string) {
@@ -93,10 +130,8 @@ export default function App() {
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify({ message: text, history }),
       });
-      if (!response.ok || !response.body) {
-        const failure = await response.json();
-        throw new Error(failure.error ?? "Unable to send message");
-      }
+      if (!response.ok) await readResponse<never>(response);
+      if (!response.body) throw new Error("The server did not open a response stream");
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -148,7 +183,8 @@ export default function App() {
   async function addDish(dishId: string) {
     if (!token) return;
     try {
-      setCart(await request<Cart>("/api/cart/items", token, { method: "POST", body: JSON.stringify({ dishId, quantity: 1 }) }));
+      const quantity = (cart?.items.find(item => item.dishId === dishId)?.quantity ?? 0) + 1;
+      setCart(await request<Cart>("/api/cart/items", token, { method: "POST", body: JSON.stringify({ dishId, quantity }) }));
       setError("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to add this dish"); }
   }
@@ -202,17 +238,17 @@ export default function App() {
   return (
     <main className="app-shell">
       <aside className="left-rail">
-        <a className="brand" href="#"><span className="brand-mark"><Sparkles size={19} /></span><span>Twiggy<span className="brand-light">Genie</span></span></a>
+        <a className="brand" href="/"><span className="brand-mark"><Sparkles size={19} /></span><span>Twiggy<span className="brand-light">Genie</span></span></a>
         <button className="new-chat" onClick={() => { setMessages([]); setHistory([]); }}><Plus size={17} /> New chat <span>⌘ K</span></button>
         <div className="rail-label">YOUR SPACE</div>
-        <button className="rail-link active"><MessageSquare size={17} /> Genie chat</button>
+        <div className="rail-link active" aria-current="page"><MessageSquare size={17} /> Genie chat</div>
         <button className="rail-link" onClick={() => void sendMessage("Show my cart")}><ShoppingBag size={17} /> Your cart{cart?.items.length ? <b className="rail-count">{cart.items.reduce((n, item) => n + item.quantity, 0)}</b> : null}</button>
         <button className="rail-link" onClick={() => void sendMessage("Track my order")}><Compass size={17} /> Track an order</button>
         <div className="rail-divider" />
         <div className="rail-label">RECENT</div>
         <button className="recent-link" onClick={() => void sendMessage("Find something delicious for me")}><span className="recent-dot" /> Dinner ideas</button>
         <div className="rail-bottom">
-          <div className="profile-card" onClick={() => setShowProfile(true)} role="button" tabIndex={0}>
+          <div className="profile-card" onClick={() => setShowProfile(true)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setShowProfile(true); } }} role="button" tabIndex={0}>
             <div className="avatar">G</div><div className="profile-name"><strong>Guest diner</strong><small><MapPin size={11} /> {profile.city}</small></div><ChevronDown size={15} />
           </div>
           <div className="privacy-note"><ShieldCheck size={14} /> Your dietary needs stay protected</div>
@@ -220,7 +256,14 @@ export default function App() {
       </aside>
 
       <section className="chat-column">
-        <header className="topbar"><div className="mobile-brand"><Sparkles size={17} /> Twiggy Genie</div><div className="secure-pill"><span /> Personal Genie <ChevronDown size={13} /></div><button className="help-button" title="Help"><CircleHelp size={19} /></button></header>
+        <header className="topbar">
+          <div className="mobile-brand"><Sparkles size={17} /> Twiggy Genie</div>
+          <div className="secure-pill"><span /> Personal Genie <ChevronDown size={13} /></div>
+          <button className="mobile-cart-toggle" aria-label={showMobileCart ? "Close cart" : "Open cart"} aria-expanded={showMobileCart} onClick={() => setShowMobileCart(value => !value)}>
+            <ShoppingBag size={17} />{cart?.items.length ? <span>{cart.items.reduce((total, item) => total + item.quantity, 0)}</span> : null}
+          </button>
+          <button className="help-button" title="Help" aria-label="Help" onClick={() => setShowHelp(true)}><CircleHelp size={19} /></button>
+        </header>
         <div className="conversation" ref={scrollRef}>
           {messages.length === 0 ? <div className="welcome">
             <div className="welcome-icon"><Sparkles size={23} /></div>
@@ -261,7 +304,7 @@ export default function App() {
         </div>
       </section>
 
-      <aside className="right-rail">
+      <aside className={`right-rail${showMobileCart ? " mobile-open" : ""}`}>
         <div className="cart-heading"><div><span className="panel-kicker">YOUR ORDER</span><h2>Cart <span>{cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0}</span></h2></div><button className="icon-button" title="Clear cart" onClick={() => void request<Cart>("/api/cart", token, { method: "DELETE", body: "{}" }).then(setCart).catch(reason => setError(reason.message))}><X size={16} /></button></div>
         {cart?.items.length ? <>
           <div className="restaurant-chip"><div className="restaurant-thumb"><Utensils size={16} /></div><div><strong>{cart.restaurant?.name ?? "Restaurant"}</strong><small><Clock3 size={12} /> {cart.etaMinutes} min delivery</small></div><BadgeCheck size={17} className="verified" /></div>
@@ -283,6 +326,13 @@ export default function App() {
         <label>Allergies / ingredients to avoid<div className="allergen-entry"><input value={allergenInput} onChange={event => setAllergenInput(event.target.value)} placeholder="e.g. peanuts" onKeyDown={event => { if (event.key === "Enter" && allergenInput.trim()) { event.preventDefault(); setProfile({ ...profile, allergens: [...new Set([...profile.allergens, allergenInput.trim().toLowerCase()])] }); setAllergenInput(""); } }} /><button onClick={() => { if (allergenInput.trim()) setProfile({ ...profile, allergens: [...new Set([...profile.allergens, allergenInput.trim().toLowerCase()])] }); setAllergenInput(""); }}>Add</button></div></label>
         <div className="allergen-list">{profile.allergens.map(allergen => <button key={allergen} onClick={() => setProfile({ ...profile, allergens: profile.allergens.filter(item => item !== allergen) })}>{allergen}<X size={12} /></button>)}</div>
         <button className="checkout-button save-profile" onClick={() => void saveProfile()}>Save preferences <Check size={16} /></button>
+      </section></div>}
+
+      {showHelp && <div className="modal-backdrop" onClick={() => setShowHelp(false)}><section className="profile-modal help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title" onClick={event => event.stopPropagation()}>
+        <div className="modal-heading"><div><span className="panel-kicker">A QUICK GUIDE</span><h2 id="help-title">How Twiggy Genie works</h2></div><button className="icon-button" aria-label="Close help" onClick={() => setShowHelp(false)}><X size={16} /></button></div>
+        <p>Tell Genie what you want to eat, where, and your budget. Your dietary preferences and allergens are checked against every recommendation and cart addition.</p>
+        <p>Review your cart before checkout. Genie will not place an order until you explicitly approve the final preview.</p>
+        <button className="checkout-button" onClick={() => setShowHelp(false)}>Got it</button>
       </section></div>}
 
       {checkout && <div className="modal-backdrop" onClick={() => setCheckout(null)}><section className="checkout-modal" onClick={event => event.stopPropagation()}>

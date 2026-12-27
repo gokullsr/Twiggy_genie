@@ -14,7 +14,19 @@ npm run dev
 
 The UI runs at `http://localhost:5173`; the API and MCP endpoint run at `http://localhost:3001`. The backend loads the original JSON dataset at startup and persists local state to `data/twiggy.json`. Set `MONGODB_URI` to seed/synchronize the catalog and mirror user/cart/order/confirmation state to MongoDB. MongoDB is optional for development.
 
-Set a private `JWT_SECRET` before deploying. `GEMINI_API_KEY` enables Gemini; without it the UI/API use the labeled deterministic assistant. Set `ADMIN_API_KEY` to enable operations-only order status updates. The frontend defaults to `http://localhost:3001`; to change it, set `VITE_API_URL` in `frontend/.env.local`.
+Set a private `JWT_SECRET` of at least 32 characters before deploying. `GEMINI_API_KEY` enables Gemini; without it the UI/API use the labeled deterministic assistant. Set `ADMIN_API_KEY` to enable operations-only order status updates. `CORS_ORIGINS` is a comma-separated origin allowlist; it defaults to localhost and the deployed Vercel URL. The frontend defaults to `http://localhost:3001`; to change it, set the build-time `VITE_API_URL` in Vercel or `frontend/.env.local`.
+
+## Production deployment
+
+For a Render backend service rooted at the repository root:
+
+- Build command: `npm ci --include=dev && npm run build`
+- Start command: `npm start`
+- Set `NODE_ENV=production`, `JWT_SECRET` (random, at least 32 characters), and `CORS_ORIGINS=https://twiggy-genie-beta-one.vercel.app`. Render supplies `PORT`; the backend listens on it.
+- Keep `dataset/twiggy_genie_v1` in the repository root. Configure either `MONGODB_URI` for durable MongoDB state or attach a persistent Render disk and set `DATA_FILE` to a path on that disk (for example `/var/data/twiggy.json`). The default local JSON path is not durable on an ephemeral instance.
+- Set `GEMINI_API_KEY` and optionally `GEMINI_MODEL` only when provider access is available. Deterministic fallback remains enabled otherwise.
+
+For Vercel, set `VITE_API_URL=https://twiggy-genie-in8i.onrender.com` as a build-time environment variable, use `frontend` as the project root and `dist` as the output directory, then redeploy. `VITE_API_URL` is public configuration, not a secret.
 
 ## Dataset and seeding
 
@@ -96,14 +108,14 @@ npm test
 npm run evaluate
 ```
 
-The 19-test Vitest/Supertest suite covers seeding counts, signup/login and evaluation tokens, diet/allergen/budget enforcement, closed restaurants, unknown-restaurant handling, confirmation approval/binding/expiry, order cancellation/status transitions, cart isolation, MCP initialization/tool listing/result consistency, SSE delivery, and Gemini-outage fallback. The evaluation runner reads the supplied 40 intents and executes each through the API. It prints measured task success, constraint/diet/allergen/budget/confirmation violations, average tool calls, latency, provider mode, and estimated cost.
+The 21-test Vitest/Supertest suite covers seeding counts, signup/login and evaluation tokens, CORS allowlisting, production JWT configuration, diet/allergen/budget enforcement, closed restaurants, unknown-restaurant handling, confirmation approval/binding/expiry, order cancellation/status transitions, cart isolation, MCP initialization/tool listing/result consistency, SSE delivery, and Gemini-outage fallback. The evaluation runner reads the supplied 40 intents and executes each through the API. It prints measured task success, constraint/diet/allergen/budget/confirmation violations, average tool calls, latency, provider mode, and an AI-cost field that stays unavailable when a key is configured because provider billing/rejected-request cost is not exposed.
 
-Latest measured evaluation: **40/40 tasks successful (100%)**, 0 constraint/allergen/diet/budget/confirmation violations, 2.25 average tool calls, 14 ms average latency, estimated AI cost ₹0.00. This run used the deterministic fallback. Gemini returned repeated HTTP 503 during a provider-backed run; the agent now logs this outage and falls back deterministically for HTTP 429/503. When Gemini is available, the evaluation runner reports provider cost as unavailable rather than inventing a billing estimate.
+Latest no-key evaluation: **40/40 tasks successful (100%)**, 0 constraint/allergen/diet/budget/confirmation violations, 2.25 average tool calls, 21 ms average latency, and ₹0.00 estimated model cost. A separate provider-configured run also achieved 40/40 with zero violations, but Gemini returned HTTP 429 and deterministic fallback raised average latency to 2,513 ms; cost is unavailable because the runner cannot observe provider billing or rejected-request charges.
 
 ## Feature status
 
 - **Implemented:** catalog extraction/seeding, durable JSON persistence, optional MongoDB/Mongoose seeding and state mirror, auth/profile, protected commerce APIs, filters and ETA, safety checks, confirmation workflow, order lifecycle operations endpoint, 8 MCP tools, SSE chat endpoint, React responsive chat/cart/checkout UI, Gemini REST function calling, deterministic fallback, 40-intent evaluator.
-- **Limitations:** Gemini function calling is implemented, but the configured provider returned HTTP 503, so successful live model calls were not verified. MongoDB synchronization is implemented but was not tested against a live MongoDB instance; local JSON fallback was tested. Delivery and order-status advancement are not connected to a restaurant/delivery provider; lifecycle transitions are performed through the protected operations endpoint. Payments, live maps, and production-grade account recovery are outside this challenge implementation.
+- **Limitations:** Gemini function calling is implemented, but the production assistant returned deterministic mode and the local evaluation provider returned HTTP 429; a successful live Gemini function call was not verified. The deployed Render MongoDB/disk configuration cannot be inspected from the public API; configure durable storage before relying on production orders. The browser currently provides a guest flow; signup/login are API endpoints, not frontend forms. Delivery and order-status advancement are not connected to a restaurant/delivery provider; lifecycle transitions are performed through the protected operations endpoint. Payments, live maps, and production-grade account recovery are outside this challenge implementation.
 - **Evaluation results:** run `npm run evaluate`; the output is measured from the checked-in intents and current local catalog. No results are claimed until the command has completed.
 
 ## AI usage log

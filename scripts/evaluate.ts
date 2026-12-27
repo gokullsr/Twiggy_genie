@@ -93,9 +93,12 @@ for (const intent of sample) {
 report.latencyMs = Math.round(report.latencyMs);
 const averageLatency = Math.round(report.latencyMs / report.attempted);
 const avgCalls = Number((report.toolCalls / report.attempted).toFixed(2));
-const aiCost = mode === "deterministic" ? "₹0.00 (deterministic mode; no provider calls)" : "Unavailable (provider billing is not exposed by this runner)";
+const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+const aiCost = geminiConfigured
+  ? "Unavailable (provider billing and rejected-request cost are not exposed by this runner)"
+  : "₹0.00 (Gemini key not configured; deterministic mode)";
 console.log(JSON.stringify({
-  agentMode: mode, taskSuccessRate: `${report.successes}/${report.attempted} (${(report.successes / report.attempted * 100).toFixed(1)}%)`,
+  agentMode: mode, geminiConfigured, taskSuccessRate: `${report.successes}/${report.attempted} (${(report.successes / report.attempted * 100).toFixed(1)}%)`,
   attempted: report.attempted, constraintViolations: report.constraintViolations,
   allergenViolations: report.allergenViolations, dietaryViolations: report.dietaryViolations,
   budgetViolations: report.budgetViolations, confirmationViolations: report.confirmationViolations,

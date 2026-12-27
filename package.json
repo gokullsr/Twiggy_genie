@@ -9,7 +9,8 @@
     "dev": "concurrently -k \"npm:dev:backend\" \"npm:dev:frontend\"",
     "dev:backend": "tsx watch backend/src/index.ts",
     "dev:frontend": "npm --workspace frontend run dev",
-    "build": "tsc --noEmit -p backend/tsconfig.json && npm --workspace frontend run build",
+    "build": "tsc -p backend/tsconfig.json && npm --workspace frontend run build",
+    "start": "node dist/backend/src/index.js",
     "test": "vitest run",
     "evaluate": "tsx scripts/evaluate.ts",
     "seed": "tsx backend/src/seed.ts"
