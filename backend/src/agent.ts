@@ -18,18 +18,24 @@ export async function chat(user: User, message: string, history: Array<{ role: "
   ];
   const toolCalls: Array<{ name: string; result: unknown }> = [];
   for (let turn = 0; turn < 4; turn++) {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || "gemini-3.8-flash"}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: `${systemInstruction}\nUser profile: ${JSON.stringify({ diet: user.diet, allergens: user.allergens, city: user.city, budget: user.budget })}` }] },
-        contents,
-        tools: [{ function_declarations: declarations }],
-        tool_config: { function_calling_config: { mode: "AUTO" } },
-      }),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || "gemini-3.8-flash"}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: `${systemInstruction}\nUser profile: ${JSON.stringify({ diet: user.diet, allergens: user.allergens, city: user.city, budget: user.budget })}` }] },
+          contents,
+          tools: [{ function_declarations: declarations }],
+          tool_config: { function_calling_config: { mode: "AUTO" } },
+        }),
+      });
+    } catch (error) {
+      console.warn(`Gemini request failed (${error instanceof Error ? error.message : "network error"}); using the deterministic agent for this request.`);
+      return deterministicReply(user, message);
+    }
     if (!response.ok) {
       const details = await response.text();
-      if (response.status === 429 || response.status === 503) {
+      if (response.status === 429 || response.status >= 500) {
         console.warn(`Gemini is temporarily unavailable (HTTP ${response.status}); using the deterministic agent for this request.`);
         return deterministicReply(user, message);
       }

@@ -10,7 +10,7 @@ import { handleMcp } from "../../mcp-server/src/server.js";
 
 export const app = express();
 const allowedOrigins = new Set(
-  (process.env.CORS_ORIGINS || "http://localhost:5173,https://twiggy-genie-beta-one.vercel.app")
+  (process.env.CORS_ORIGINS || "http://localhost:5173,https://twiggy-genie-machi2.vercel.app,https://twiggy-genie-beta-one.vercel.app")
     .split(",")
     .map(origin => origin.trim())
     .filter(Boolean),
